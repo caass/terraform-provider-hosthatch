@@ -114,6 +114,23 @@ func (d *providerData) waitForAction(ctx context.Context, project string, action
 	return nil
 }
 
+// powerOff makes sure that a cancelled server is off. One that is gone is.
+func (d *providerData) powerOff(ctx context.Context, project, id string) error {
+	server, err := d.client.GetServer(ctx, project, id)
+	if err == nil && server.Status != hosthatch.ServerStopped {
+		var action *hosthatch.Action
+		if action, err = d.client.PowerOffServer(ctx, project, id); err == nil {
+			ctx, cancel := context.WithTimeout(ctx, waits.cancel)
+			defer cancel()
+			err = d.waitForAction(ctx, project, action)
+		}
+	}
+	if hosthatch.IsCode(err, hosthatch.CodeNotFound) {
+		return nil
+	}
+	return err
+}
+
 // waitForServerGone waits for a cancelled server to be deleted.
 func (d *providerData) waitForServerGone(ctx context.Context, project, id string) (bool, error) {
 	return poll(ctx, waits.cancel, func() (bool, error) {

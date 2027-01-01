@@ -152,7 +152,7 @@ func (s *Server) serverRoutes(mux *http.ServeMux) {
 func (s *Server) addServer(project, id string, in hosthatch.ServerOrder, plan string) {
 	n := len(s.servers) + 1
 	server := &hosthatch.Server{
-		ID: id, Hostname: &in.Hostname, SSHKeys: append([]int64{}, in.SSHKeys...), FirewallGroups: []int64{},
+		ID: id, Hostname: &in.Hostname, Status: "running", SSHKeys: append([]int64{}, in.SSHKeys...), FirewallGroups: []int64{},
 		Location: hosthatch.ServerLocation{Code: &in.Location},
 		Image:    hosthatch.ServerImage{Name: &in.Image},
 		Plan:     hosthatch.ServerPlan{Name: &plan},
@@ -334,6 +334,8 @@ func (s *Server) startAction(w http.ResponseWriter, r *http.Request, server *hos
 		if in.SSHKeys != nil {
 			server.SSHKeys = in.SSHKeys
 		}
+	case "power-off":
+		server.Status = hosthatch.ServerStopped
 	case "enable-ipv6":
 		if len(server.Network.IPv6) > 0 {
 			problem(w, http.StatusConflict, "already_enabled", "The server has IPv6.", nil)

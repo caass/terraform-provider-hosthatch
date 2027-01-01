@@ -16,10 +16,15 @@ const (
 	CancelEndOfTerm   = "end_of_term"
 )
 
+// ServerStopped is the status of a server that is powered off.
+const ServerStopped = "stopped"
+
 // Server is a server in a project. Nil fields couldn't be read just now.
 type Server struct {
 	ID       string  `json:"id"`
 	Hostname *string `json:"hostname"`
+	// Status is ServerStopped for a server that is powered off.
+	Status string `json:"status"`
 	// PendingChanges is whether the server needs a reboot to apply changes, such
 	// as a new plan.
 	PendingChanges bool           `json:"pending_changes"`
@@ -139,6 +144,11 @@ func (c *Client) ReinstallServer(ctx context.Context, project, id, image string,
 		in["ssh_keys"] = sshKeys
 	}
 	return c.startAction(ctx, project, id, "reinstall", in)
+}
+
+// PowerOffServer cuts a server's power, without shutting its system down.
+func (c *Client) PowerOffServer(ctx context.Context, project, id string) (*Action, error) {
+	return c.startAction(ctx, project, id, "power-off", nil)
 }
 
 // EnableIPv6 routes an IPv6 subnet to a server. This can't be undone.

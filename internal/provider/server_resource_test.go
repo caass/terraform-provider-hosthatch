@@ -285,8 +285,9 @@ func TestAccServer_slowCancellation(t *testing.T) {
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: testFactories,
 		CheckDestroy: func(*terraform.State) error {
-			if when := s.Cancellation("acme", s.ServerIDs("acme")[0]); when != "immediate" {
-				return fmt.Errorf("cancelled %q", when)
+			id := s.ServerIDs("acme")[0]
+			if when, status := s.Cancellation("acme", id), s.Server("acme", id).Status; when != "immediate" || status != "stopped" {
+				return fmt.Errorf("cancelled %q, and it is %s", when, status)
 			}
 			return nil
 		},
@@ -402,7 +403,7 @@ func TestAccServer_endOfTerm(t *testing.T) {
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: testFactories,
 		CheckDestroy: func(*terraform.State) error {
-			if when := s.Cancellation("acme", id); when != "end_of_term" || s.Server("acme", id) == nil {
+			if when := s.Cancellation("acme", id); when != "end_of_term" || s.Server("acme", id).Status != "running" {
 				return fmt.Errorf("cancelled %q", when)
 			}
 			return nil

@@ -204,9 +204,8 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Default:  booldefault.StaticBool(false),
 			},
 			"cancellation": schema.StringAttribute{
-				MarkdownDescription: "What destroying this resource does. `immediate`, the default, deletes the server as " +
-					"soon as HostHatch gets to it. That can take longer than the destroy does, and until then the server " +
-					"keeps running, **without its firewall groups** if they were destroyed too. `end_of_term` lets it run until the end of the paid term, just as unprotected. Apply a change to this before destroying.",
+				MarkdownDescription: "What destroying this resource does. `immediate`, the default, powers the server " +
+					"off, and deletes it as soon as HostHatch gets to it, which can take longer than the destroy does. `end_of_term` lets it run until the end of the paid term, **without its firewall groups** if they were destroyed too. Apply a change to this before destroying.",
 				Optional:   true,
 				Computed:   true,
 				Default:    stringdefault.StaticString(hosthatch.CancelImmediately),
@@ -753,12 +752,19 @@ func (r *serverResource) Delete(ctx context.Context, req resource.DeleteRequest,
 		return
 	}
 	if err == nil {
+		// It may take HostHatch a while to delete the server, which has lost its
+		// firewall groups by now if they are destroyed too.
+		offErr := r.data.powerOff(ctx, project, id)
 		var gone bool
 		if gone, err = r.data.waitForServerGone(ctx, project, id); err == nil && !gone {
+			power := "It is powered off until then."
+			if offErr != nil {
+				power = "It couldn't be powered off, so until then it may keep running, open to all traffic if its firewall " +
+					"groups were detached: " + offErr.Error()
+			}
 			resp.Diagnostics.AddWarning("The server isn't deleted yet",
 				fmt.Sprintf("HostHatch accepted the cancellation of server %s, and carries it out in the background, which can "+
-					"take a while. Until then the server keeps running, and is open to all traffic if its firewall groups "+
-					"were detached. OpenTofu no longer manages it, so check in the console that it is deleted.", id))
+					"take a while. %s\n\nOpenTofu no longer manages it, so check in the console that it is deleted.", id, power))
 			return
 		}
 	}
