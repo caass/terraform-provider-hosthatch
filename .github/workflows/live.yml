@@ -1,0 +1,36 @@
+# Runs the provider against the real HostHatch API, to notice when it changes.
+# Never runs for pull requests: it has an API key.
+name: Live tests
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * 1'
+
+permissions:
+  contents: read
+
+# The runs share a project.
+concurrency:
+  group: hosthatch-live
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: hosthatch-live
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+      # v2.0.2
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4
+        with:
+          tofu_version: '1.13.*'
+          tofu_wrapper: false
+      - run: make testlive
+        env:
+          HOSTHATCH_API_KEY: ${{ secrets.HOSTHATCH_API_KEY }}
+          HOSTHATCH_PROJECT: ${{ vars.HOSTHATCH_PROJECT }}
