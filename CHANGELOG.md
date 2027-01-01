@@ -3,3 +3,4 @@
 FEATURES:
 
 * **New Resource:** `hosthatch_ssh_key`
+* **New Data Source:** `hosthatch_product`

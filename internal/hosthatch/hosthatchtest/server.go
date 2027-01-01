@@ -38,6 +38,7 @@ type Server struct {
 
 	mu       sync.Mutex
 	projects map[string]map[int64]*hosthatch.SSHKey
+	products []hosthatch.Product
 	nextID   int64
 	faults   []Fault
 	requests []string
@@ -53,6 +54,7 @@ func New(t testing.TB, projects ...string) *Server {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /projects/{project}/{$}", s.getProject)
+	mux.HandleFunc("GET /projects/{project}/products/{$}", s.listProducts)
 	mux.HandleFunc("POST /projects/{project}/ssh-keys/{$}", s.createSSHKey)
 	mux.HandleFunc("GET /projects/{project}/ssh-keys/{id}/{$}", s.getSSHKey)
 	mux.HandleFunc("PATCH /projects/{project}/ssh-keys/{id}/{$}", s.renameSSHKey)
@@ -70,6 +72,13 @@ func (s *Server) Fail(faults ...Fault) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.faults = append(s.faults, faults...)
+}
+
+// SetProducts replaces the catalogue, which starts empty.
+func (s *Server) SetProducts(products ...hosthatch.Product) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.products = products
 }
 
 // Requests returns the requests received so far, such as "GET /projects/acme/".
@@ -145,6 +154,14 @@ func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, map[string]string{"slug": slug, "name": slug})
+}
+
+func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.projects[r.PathValue("project")]; !ok {
+		notFound(w)
+		return
+	}
+	replyPage(w, r, s.products)
 }
 
 func (s *Server) createSSHKey(w http.ResponseWriter, r *http.Request) {
@@ -239,6 +256,32 @@ func decode(w http.ResponseWriter, r *http.Request, out any) bool {
 		return false
 	}
 	return true
+}
+
+// replyPage answers with the page of items the request asks for.
+func replyPage[T any](w http.ResponseWriter, r *http.Request, items []T) {
+	number := func(name string, fallback int) int {
+		if n, err := strconv.Atoi(r.URL.Query().Get(name)); err == nil && n > 0 {
+			return n
+		}
+		return fallback
+	}
+	page, size := number("page", 1), min(number("page_size", 50), 100)
+	start := min((page-1)*size, len(items))
+	end := min(start+size, len(items))
+
+	var next *string
+	if end < len(items) {
+		u := *r.URL
+		q := u.Query()
+		q.Set("page", strconv.Itoa(page+1))
+		u.RawQuery = q.Encode()
+		link := "http://" + r.Host + u.String()
+		next = &link
+	}
+	reply(w, http.StatusOK, map[string]any{
+		"count": len(items), "next": next, "previous": nil, "results": append([]T{}, items[start:end]...),
+	})
 }
 
 func reply(w http.ResponseWriter, status int, body any) {

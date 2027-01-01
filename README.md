@@ -2,7 +2,7 @@
 
 Manage [HostHatch](https://hosthatch.com) resources with [OpenTofu](https://opentofu.org).
 
-Early development: only SSH keys are supported so far, and nothing has been released yet.
+Early development: only SSH keys and product lookups are supported so far, and nothing has been released yet.
 
 ## Usage
 

@@ -21,7 +21,10 @@ import (
 
 var projectSlug = regexp.MustCompile(`^[-a-zA-Z0-9_]+$`)
 
-const projectSlugMessage = "must be a slug of letters, digits, hyphens and underscores"
+const (
+	projectSlugMessage    = "must be a slug of letters, digits, hyphens and underscores"
+	missingProjectMessage = "Set project here or on the provider, or set the " + envProject + " environment variable."
+)
 
 // projectAttribute is the project of a resource. Use it with planProject.
 func projectAttribute() schema.StringAttribute {
@@ -50,8 +53,7 @@ func (d *providerData) planProject(ctx context.Context, req resource.ModifyPlanR
 	}
 	if project.IsNull() {
 		if d.project == "" {
-			resp.Diagnostics.AddAttributeError(attr, "Missing project",
-				"Set project here or on the provider, or set the "+envProject+" environment variable.")
+			resp.Diagnostics.AddAttributeError(attr, "Missing project", missingProjectMessage)
 			return
 		}
 		project = types.StringValue(d.project)

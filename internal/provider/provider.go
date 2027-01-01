@@ -145,5 +145,7 @@ func (p *hosthatchProvider) Resources(context.Context) []func() resource.Resourc
 }
 
 func (p *hosthatchProvider) DataSources(context.Context) []func() datasource.DataSource {
-	return nil
+	return []func() datasource.DataSource{
+		newProductDataSource,
+	}
 }
