@@ -1,4 +1,4 @@
-## 0.1.0 (Unreleased)
+## 0.1.0 (January 1, 2027)
 
 FEATURES:
 
