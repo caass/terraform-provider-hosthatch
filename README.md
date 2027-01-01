@@ -2,7 +2,8 @@
 
 Manage [HostHatch](https://hosthatch.com) resources with [OpenTofu](https://opentofu.org).
 
-Early development: only SSH keys and product lookups are supported so far, and nothing has been released yet.
+Early development: SSH keys, firewall groups and product lookups are supported so
+far, servers are not, and nothing has been released yet.
 
 ## Usage
 
@@ -47,7 +48,8 @@ You need [Go](https://go.dev), [OpenTofu](https://opentofu.org) and [jq](https:/
 
 ### Live tests
 
-`make testlive` creates, changes and deletes real SSH keys. An API key can do
+`make testlive` creates, changes and deletes real SSH keys and
+firewall groups. An API key can do
 whatever its user can in every project they belong to, so use a separate
 HostHatch user who is a **member** (not an owner or admin) of a single project
 kept for testing. Members can't order or cancel servers. The tests refuse to run

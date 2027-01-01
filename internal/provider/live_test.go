@@ -194,3 +194,88 @@ func TestLiveProduct(t *testing.T) {
 		}},
 	})
 }
+
+// Checks that the real API compares and returns rules the way the provider
+// expects: each step fails if its plan isn't empty afterwards.
+func TestLiveFirewallGroup(t *testing.T) {
+	c, project := liveClient(t)
+	name := acctest.RandomWithPrefix("tf-live")
+	var id int64
+	rulesAre := func(want ...string) resource.TestCheckFunc {
+		return func(s *terraform.State) error {
+			var err error
+			if id, err = strconv.ParseInt(s.RootModule().Resources[groupAddr].Primary.ID, 10, 64); err != nil {
+				return err
+			}
+			group, err := c.GetFirewallGroup(t.Context(), project, id)
+			if err != nil {
+				return err
+			}
+			var got []string
+			for _, rule := range group.Rules {
+				got = append(got, describeRule(rule))
+			}
+			t.Logf("rules: %q", got)
+			if len(got) != len(want) {
+				return fmt.Errorf("rules = %q, want %q", got, want)
+			}
+			return nil
+		}
+	}
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testFactories,
+		CheckDestroy: func(*terraform.State) error {
+			if _, err := c.GetFirewallGroup(t.Context(), project, id); !hosthatch.IsCode(err, hosthatch.CodeNotFound) {
+				return fmt.Errorf("group %d is still there: %v", id, err)
+			}
+			return nil
+		},
+		Steps: []resource.TestStep{
+			{
+				Config: groupConfig("test", name, "ingress",
+					`{ protocol = "tcp", port_min = 22, source_cidr = "192.0.2.7", comment = "SSH" }`,
+					`{ protocol = "tcp", port_min = 443 }`,
+					`{ protocol = "udp", port_min = 60000, port_max = 61000 }`,
+					`{ protocol = "udp", port_min = 53, source_cidr = "2001:DB8:0::/32" }`,
+					`{ protocol = "tcp", source_cidr = "0.0.0.0/0" }`,
+					`{ protocol = "icmp" }`),
+				Check: rulesAre("ssh", "https", "mosh", "dns", "ipv4", "icmp"),
+			},
+			{
+				Config: groupConfig("test", name+" 2", "ingress",
+					`{ protocol = "tcp", port_min = 22, port_max = 22, source_cidr = "192.0.2.7/32" }`,
+					`{ protocol = "tcp", port_min = 443, comment = "HTTPS" }`,
+					`{ protocol = "any", source_cidr = "2001:db8::1" }`),
+				ConfigPlanChecks: expect(groupAddr, plancheck.ResourceActionUpdate),
+				Check:            rulesAre("ssh", "https", "any"),
+			},
+			{
+				ResourceName: groupAddr, ImportState: true, ImportStateVerify: true,
+				// Imported in the API's spelling, which the config needn't share.
+				ImportStateVerifyIgnore: []string{"rules"},
+			},
+			{
+				// Someone else's rule is removed.
+				PreConfig: func() {
+					if err := c.CreateFirewallRule(t.Context(), project, id, hosthatch.FirewallRule{Protocol: "icmp"}); err != nil {
+						t.Fatal(err)
+					}
+				},
+				Config:           groupConfig("test", name+" 2", "ingress", `{ protocol = "tcp", port_min = 443 }`),
+				ConfigPlanChecks: expect(groupAddr, plancheck.ResourceActionUpdate),
+				Check:            rulesAre("https"),
+			},
+			{
+				Config: groupConfig("test", name+" 2", "egress",
+					`{ protocol = "any", destination_cidr = "::/0" }`, `{ protocol = "udp", port_min = 53 }`),
+				ConfigPlanChecks: expect(groupAddr, plancheck.ResourceActionReplace),
+				Check:            rulesAre("ipv6", "dns"),
+			},
+			{
+				Config: groupConfig("test", name+" 2", "egress"),
+				Check:  rulesAre(),
+			},
+		},
+	})
+}

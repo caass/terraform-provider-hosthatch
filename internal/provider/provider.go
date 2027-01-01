@@ -140,6 +140,8 @@ func (p *hosthatchProvider) Configure(ctx context.Context, req provider.Configur
 
 func (p *hosthatchProvider) Resources(context.Context) []func() resource.Resource {
 	return []func() resource.Resource{
+		newFirewallGroupResource,
+		newServerFirewallGroupsResource,
 		newSSHKeyResource,
 	}
 }

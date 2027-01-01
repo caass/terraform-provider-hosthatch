@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +24,9 @@ const APIKey = "test-api-key"
 
 // Fault replaces or follows the handling of one request.
 type Fault struct {
+	// Match limits the fault to the next request that contains it, written like
+	// "DELETE /projects/acme/ssh-keys/12/". Empty is any request.
+	Match      string
 	Status     int
 	Code       string
 	RetryAfter string
@@ -39,6 +43,8 @@ type Server struct {
 	mu       sync.Mutex
 	projects map[string]map[int64]*hosthatch.SSHKey
 	products []hosthatch.Product
+	groups   map[string]map[int64]*hosthatch.FirewallGroup
+	servers  map[string]*hosthatch.Server // By "project/id".
 	nextID   int64
 	faults   []Fault
 	requests []string
@@ -47,7 +53,12 @@ type Server struct {
 // New starts a fake API with the given projects. It stops when the test ends.
 func New(t testing.TB, projects ...string) *Server {
 	t.Helper()
-	s := &Server{projects: map[string]map[int64]*hosthatch.SSHKey{}, nextID: 1000}
+	s := &Server{
+		projects: map[string]map[int64]*hosthatch.SSHKey{},
+		groups:   map[string]map[int64]*hosthatch.FirewallGroup{},
+		servers:  map[string]*hosthatch.Server{},
+		nextID:   1000,
+	}
 	for _, p := range projects {
 		s.projects[p] = map[int64]*hosthatch.SSHKey{}
 	}
@@ -59,6 +70,7 @@ func New(t testing.TB, projects ...string) *Server {
 	mux.HandleFunc("GET /projects/{project}/ssh-keys/{id}/{$}", s.getSSHKey)
 	mux.HandleFunc("PATCH /projects/{project}/ssh-keys/{id}/{$}", s.renameSSHKey)
 	mux.HandleFunc("DELETE /projects/{project}/ssh-keys/{id}/{$}", s.deleteSSHKey)
+	s.firewallRoutes(mux)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
 
 	srv := httptest.NewServer(s.middleware(mux))
@@ -67,7 +79,7 @@ func New(t testing.TB, projects ...string) *Server {
 	return s
 }
 
-// Fail makes the next requests fail, one for each fault.
+// Fail makes the next requests that match fail, one for each fault.
 func (s *Server) Fail(faults ...Fault) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -131,9 +143,12 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			problem(w, http.StatusUnauthorized, "invalid_api_key", "The API key is unknown or revoked.", nil)
 			return
 		}
-		if len(s.faults) > 0 {
-			f := s.faults[0]
-			s.faults = s.faults[1:]
+		i := slices.IndexFunc(s.faults, func(f Fault) bool {
+			return strings.Contains(r.Method+" "+r.URL.Path, f.Match)
+		})
+		if i >= 0 {
+			f := s.faults[i]
+			s.faults = slices.Delete(s.faults, i, i+1)
 			if f.Applied {
 				next.ServeHTTP(httptest.NewRecorder(), r)
 			}

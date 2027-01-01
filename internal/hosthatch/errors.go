@@ -12,9 +12,12 @@ import (
 
 // Error codes the provider acts on. The API has more, and may add others.
 const (
-	CodeConflict  = "conflict"
-	CodeKeyExists = "key_exists"
-	CodeNotFound  = "not_found"
+	CodeConflict   = "conflict"
+	CodeGroupInUse = "group_in_use"
+	CodeKeyExists  = "key_exists"
+	CodeNameTaken  = "name_taken"
+	CodeNotFound   = "not_found"
+	CodeRuleExists = "rule_exists"
 )
 
 // Error is an error answer from the API, an RFC 9457 problem document.
@@ -27,6 +30,10 @@ type Error struct {
 
 	// KeyID is the existing key's id on CodeKeyExists.
 	KeyID int64 `json:"key_id"`
+	// GroupID is the group that has the name on CodeNameTaken.
+	GroupID int64 `json:"group_id"`
+	// Servers are the ones a group is attached to on CodeGroupInUse.
+	Servers []string `json:"servers"`
 }
 
 // FieldError is one problem with a request, on a validation error.

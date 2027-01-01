@@ -4,6 +4,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -82,18 +83,52 @@ func (d *providerData) confirmGone(ctx context.Context, project string) error {
 	return err
 }
 
-// parseImportID parses "<project>/<id>", or "<id>" in the provider's project.
-func (d *providerData) parseImportID(value string) (project string, id int64, err error) {
-	project, rest, found := strings.Cut(value, "/")
+// splitImportID splits "<project>/<id>", or "<id>" in the provider's project.
+func (d *providerData) splitImportID(value string) (project, id string, err error) {
+	project, id, found := strings.Cut(value, "/")
 	if !found {
-		project, rest = d.project, value
+		project, id = d.project, value
 	}
-	if project == "" {
-		return "", 0, fmt.Errorf("no project is set on the provider, so import it as <project>/<id>")
+	if project == "" && !found {
+		return "", "", errors.New("no project is set on the provider, so import it as <project>/<id>")
 	}
-	id, err = strconv.ParseInt(rest, 10, 64)
-	if err != nil || id < 1 || !projectSlug.MatchString(project) {
-		return "", 0, fmt.Errorf("%q is not an import ID: use <project>/<id>, or <id> for the provider's project", value)
+	if id == "" || strings.Contains(id, "/") || !projectSlug.MatchString(project) {
+		return "", "", fmt.Errorf("%q is not an import ID: use <project>/<id>, or <id> for the provider's project", value)
 	}
 	return project, id, nil
+}
+
+// parseImportID is splitImportID for things with a number as their ID.
+func (d *providerData) parseImportID(value string) (project string, id int64, err error) {
+	project, rest, err := d.splitImportID(value)
+	if err != nil {
+		return "", 0, err
+	}
+	id, err = strconv.ParseInt(rest, 10, 64)
+	if err != nil || id < 1 {
+		return "", 0, fmt.Errorf("%q is not an import ID: %q is not a number", value, rest)
+	}
+	return project, id, nil
+}
+
+// projectResource is the part that resources in a project share.
+type projectResource struct {
+	data *providerData
+}
+
+func (r *projectResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
+	if req.ProviderData == nil {
+		return // The provider isn't configured while validating.
+	}
+	data, ok := req.ProviderData.(*providerData)
+	if !ok {
+		resp.Diagnostics.AddError("Unexpected provider data",
+			fmt.Sprintf("Got %T. This is a bug in the provider.", req.ProviderData))
+		return
+	}
+	r.data = data
+}
+
+func (r *projectResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	r.data.planProject(ctx, req, resp)
 }
