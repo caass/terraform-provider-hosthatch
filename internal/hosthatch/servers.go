@@ -155,6 +155,17 @@ func (c *Client) ReinstallServer(ctx context.Context, project, id, image string,
 	return c.startAction(ctx, project, id, "reinstall", in)
 }
 
+// PowerOnServer starts a server, which applies its pending changes.
+func (c *Client) PowerOnServer(ctx context.Context, project, id string) (*Action, error) {
+	return c.startAction(ctx, project, id, "power-on", nil)
+}
+
+// ShutDownServer asks a server's system to shut down, which it may ignore. The
+// action succeeds without waiting for it.
+func (c *Client) ShutDownServer(ctx context.Context, project, id string) (*Action, error) {
+	return c.startAction(ctx, project, id, "shutdown", nil)
+}
+
 // PowerOffServer cuts a server's power, without shutting its system down.
 func (c *Client) PowerOffServer(ctx context.Context, project, id string) (*Action, error) {
 	return c.startAction(ctx, project, id, "power-off", nil)

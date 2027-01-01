@@ -69,6 +69,35 @@ func (s *Server) Cancellation(project, id string) string {
 	return s.cancels[project+"/"+id]
 }
 
+// IgnoreShutdowns makes servers ignore being asked to shut down.
+func (s *Server) IgnoreShutdowns() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stubborn = true
+}
+
+// PowerActions returns the power actions so far, such as "shutdown".
+func (s *Server) PowerActions() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.power)
+}
+
+func (s *Server) changePower(server *hosthatch.Server, action string) {
+	s.power = append(s.power, action)
+	switch {
+	case action == "power-on":
+		server.Status = "running"
+		server.PendingChanges = false
+		if plan, ok := s.plans[server.ID]; ok {
+			server.Plan.Name = &plan
+			delete(s.plans, server.ID)
+		}
+	case action == "power-off" || !s.stubborn:
+		server.Status = hosthatch.ServerStopped
+	}
+}
+
 // HoldCancellations accepts cancellations without carrying them out, as the API
 // does for a while.
 func (s *Server) HoldCancellations() {
@@ -315,6 +344,7 @@ func (s *Server) upgradeServer(w http.ResponseWriter, r *http.Request, server *h
 		Request: map[string]any{"product_id": in.ProductID, "upgrade_disk": in.UpgradeDisk},
 		deliver: func(*Order) {
 			server.PendingChanges = true
+			s.plans[server.ID] = s.product(in.ProductID).Name
 			server.Billing.UpgradeableTo = s.upgradesFrom(in.ProductID)
 		},
 	})
@@ -337,8 +367,8 @@ func (s *Server) startAction(w http.ResponseWriter, r *http.Request, server *hos
 		if in.SSHKeys != nil {
 			server.SSHKeys = in.SSHKeys
 		}
-	case "power-off":
-		server.Status = hosthatch.ServerStopped
+	case "power-off", "shutdown", "power-on":
+		s.changePower(server, r.PathValue("action"))
 	case "enable-private-network", "disable-private-network":
 		if !changePrivateNetwork(w, server, r.PathValue("action") == "enable-private-network") {
 			return

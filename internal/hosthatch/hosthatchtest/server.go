@@ -48,6 +48,9 @@ type Server struct {
 	orders   []*Order
 	hold     string            // The status new orders stop at, if any.
 	ptrs     map[string]string // By "project/id/address".
+	plans    map[string]string // Plans that wait for a start, by server id.
+	power    []string          // The power actions so far.
+	stubborn bool              // Servers ignore being asked to shut down.
 	slow     bool              // Cancelled servers aren't deleted.
 	replays  map[string]any    // What requests answered, by Idempotency-Key.
 	cancels  map[string]string // When servers were cancelled, by "project/id".
@@ -66,6 +69,7 @@ func New(t testing.TB, projects ...string) *Server {
 		replays:  map[string]any{},
 		cancels:  map[string]string{},
 		ptrs:     map[string]string{},
+		plans:    map[string]string{},
 		nextID:   1000,
 	}
 	for _, p := range projects {

@@ -63,6 +63,7 @@ type serverModel struct {
 	IPv6           types.Bool   `tfsdk:"ipv6"`
 	UpgradeDisk    types.Bool   `tfsdk:"upgrade_disk"`
 	AllowReinstall types.Bool   `tfsdk:"allow_reinstall"`
+	AllowReboot    types.Bool   `tfsdk:"allow_reboot"`
 	Cancellation   types.String `tfsdk:"cancellation"`
 	OrderID        types.Int64  `tfsdk:"order_id"`
 	IPv4Address    types.String `tfsdk:"ipv4_address"`
@@ -155,7 +156,7 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			},
 			"product_id": schema.Int64Attribute{
 				MarkdownDescription: "The product's ID, from the `hosthatch_product` data source. Changing it orders an " +
-					"upgrade, which takes effect when you next reboot the server through HostHatch. " +
+					"upgrade, which takes effect when the server is next rebooted through HostHatch: see `allow_reboot`. " +
 					"Servers can't be downgraded.",
 				Required: true,
 			},
@@ -199,6 +200,15 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"allow_reinstall": schema.BoolAttribute{
 				MarkdownDescription: "Whether changing `image` may reinstall the server, which **erases its disk**. " +
 					"Defaults to `false`, where such a change fails the plan.",
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(false),
+			},
+			"allow_reboot": schema.BoolAttribute{
+				MarkdownDescription: "Whether to restart the server after an upgrade, so that it takes effect. The system is " +
+					"asked to shut down, and its power is cut if it takes longer than a minute. A server that is off stays " +
+					"off. Defaults to `false`, where you have to reboot it in the HostHatch console or through its API: a " +
+					"reboot from inside the server isn't enough.",
 				Optional: true,
 				Computed: true,
 				Default:  booldefault.StaticBool(false),
@@ -311,8 +321,11 @@ func (r *serverResource) planChanges(ctx context.Context, plan, state *serverMod
 				"HostHatch doesn't say which product it is, and its plan isn't in the catalogue. "+
 					"The product_id is taken as given, and nothing is ordered.")
 		} else {
-			diags.AddAttributeWarning(path.Root("product_id"), "This orders an upgrade",
-				"HostHatch charges the project's owner for the rest of the current term, and the recurring price changes.")
+			detail := "HostHatch charges the project's owner for the rest of the current term, and the recurring price changes."
+			if plan.AllowReboot.ValueBool() {
+				detail += " The server is restarted once the upgrade is paid."
+			}
+			diags.AddAttributeWarning(path.Root("product_id"), "This orders an upgrade", detail)
 		}
 	}
 }
@@ -602,6 +615,7 @@ func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest,
 	project, id := model.Project.ValueString(), model.ID.ValueString()
 	model.UpgradeDisk = plan.UpgradeDisk
 	model.AllowReinstall = plan.AllowReinstall
+	model.AllowReboot = plan.AllowReboot
 	model.Cancellation = plan.Cancellation
 	if model.BillingCycle.IsNull() && !plan.BillingCycle.IsUnknown() {
 		model.BillingCycle = plan.BillingCycle
@@ -643,11 +657,17 @@ func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest,
 				fail("The server isn't upgraded yet", err)
 				return
 			}
-			resp.Diagnostics.AddWarning("The upgrade needs a reboot",
-				fmt.Sprintf("Reboot %s in the HostHatch console to get its new plan. A reboot from inside the server isn't enough.",
-					model.Hostname.ValueString()))
 		}
+		upgraded := !model.ProductID.IsNull()
 		model.ProductID = plan.ProductID
+		if upgraded && !plan.AllowReboot.ValueBool() {
+			resp.Diagnostics.AddWarning("The upgrade needs a reboot", rebootHint(model.Hostname.ValueString()))
+		} else if upgraded {
+			if _, err := r.data.restart(ctx, project, id); err != nil {
+				fail("The server is upgraded, but couldn't be restarted", err)
+				return
+			}
+		}
 	}
 
 	if !plan.Image.Equal(model.Image) {
@@ -785,7 +805,7 @@ func (r *serverResource) ImportState(ctx context.Context, req resource.ImportSta
 	for name, value := range map[string]any{
 		"project": project, "id": id,
 		// The defaults, so that importing a server plans no changes.
-		"upgrade_disk": true, "allow_reinstall": false, "cancellation": hosthatch.CancelImmediately,
+		"upgrade_disk": true, "allow_reinstall": false, "allow_reboot": false, "cancellation": hosthatch.CancelImmediately,
 	} {
 		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root(name), value)...)
 	}

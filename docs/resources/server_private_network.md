@@ -4,7 +4,7 @@ page_title: "hosthatch_server_private_network Resource - hosthatch"
 subcategory: ""
 description: |-
   Puts a server on the private network that your servers in the same location share. Not every server can join it.
-  The network interface appears when the server is next rebooted through HostHatch, such as in the console. A reboot from inside the server isn't enough. Then configure its address inside the server.
+  The network interface appears when the server is next rebooted through HostHatch: see allow_reboot. Then configure its address inside the server.
   Destroying this resource takes the server off the network at once. The interface stays until the next reboot.
 ---
 
@@ -12,7 +12,7 @@ description: |-
 
 Puts a server on the private network that your servers in the same location share. Not every server can join it.
 
-The network interface appears when the server is next rebooted through HostHatch, such as in the console. A reboot from inside the server isn't enough. Then configure its address inside the server.
+The network interface appears when the server is next rebooted through HostHatch: see `allow_reboot`. Then configure its address inside the server.
 
 Destroying this resource takes the server off the network at once. The interface stays until the next reboot.
 
@@ -29,6 +29,7 @@ resource "hosthatch_server_private_network" "web" {
 
 ### Optional
 
+- `allow_reboot` (Boolean) Whether to restart the server when it joins the network, so that the interface appears. The system is asked to shut down, and its power is cut if it takes longer than a minute. A server that is off stays off. Defaults to `false`, where you have to reboot it in the HostHatch console or through its API: a reboot from inside the server isn't enough. Changing this alone doesn't restart it.
 - `project` (String) The slug of the project it belongs to. Defaults to the provider's project. Changing it creates a new resource.
 - `server_id` (String) The server's ID. Always set this. It may only be null for a `hosthatch_server` whose order isn't complete, such as one waiting for payment: it then joins the network by the first apply after the server exists. Changing it creates a new resource.
 

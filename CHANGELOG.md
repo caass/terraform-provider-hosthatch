@@ -5,6 +5,10 @@ FEATURES:
 * **New Resource:** `hosthatch_reverse_dns`
 * **New Resource:** `hosthatch_server_private_network`
 
+ENHANCEMENTS:
+
+* resource/hosthatch_server: Add `allow_reboot`, to restart a server after an upgrade
+
 ## 0.1.0 (January 1, 2027)
 
 FEATURES:

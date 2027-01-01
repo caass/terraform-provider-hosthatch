@@ -25,6 +25,7 @@ func TestMain(m *testing.M) {
 	waits.poll = 5 * time.Millisecond
 	waits.payment = 20 * time.Millisecond
 	waits.order, waits.action, waits.cancel = time.Second, time.Second, 100*time.Millisecond
+	waits.shutdown = 50 * time.Millisecond
 	os.Exit(m.Run())
 }
 

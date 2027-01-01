@@ -10,6 +10,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
@@ -35,8 +36,9 @@ type serverPrivateNetworkResource struct {
 }
 
 type serverPrivateNetworkModel struct {
-	Project  types.String `tfsdk:"project"`
-	ServerID types.String `tfsdk:"server_id"`
+	Project     types.String `tfsdk:"project"`
+	ServerID    types.String `tfsdk:"server_id"`
+	AllowReboot types.Bool   `tfsdk:"allow_reboot"`
 }
 
 func (r *serverPrivateNetworkResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -47,12 +49,21 @@ func (r *serverPrivateNetworkResource) Schema(_ context.Context, _ resource.Sche
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Puts a server on the private network that your servers in the same location share. Not every " +
 			"server can join it.\n\n" +
-			"The network interface appears when the server is next rebooted through HostHatch, such as in the console. A " +
-			"reboot from inside the server isn't enough. Then configure its address inside the server.\n\n" +
+			"The network interface appears when the server is next rebooted through HostHatch: see `allow_reboot`. Then " +
+			"configure its address inside the server.\n\n" +
 			"Destroying this resource takes the server off the network at once. The interface stays until the next reboot.",
 		Attributes: map[string]schema.Attribute{
 			"project":   projectAttribute(),
 			"server_id": serverIDAttribute("it then joins the network"),
+			"allow_reboot": schema.BoolAttribute{
+				MarkdownDescription: "Whether to restart the server when it joins the network, so that the interface appears. " +
+					"The system is asked to shut down, and its power is cut if it takes longer than a minute. A server that " +
+					"is off stays off. Defaults to `false`, where you have to reboot it in the HostHatch console or through " +
+					"its API: a reboot from inside the server isn't enough. Changing this alone doesn't restart it.",
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(false),
+			},
 		},
 	}
 }
@@ -71,7 +82,18 @@ func (r *serverPrivateNetworkResource) ModifyPlan(ctx context.Context, req resou
 		warnNoServer(&resp.Diagnostics, privateNetworkWait)
 		return
 	}
-	if !req.State.Raw.IsNull() || plan.ServerID.IsUnknown() {
+	if !req.State.Raw.IsNull() {
+		var old types.String
+		resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("server_id"), &old)...)
+		if !old.IsNull() {
+			return // It has joined.
+		}
+	}
+	if plan.AllowReboot.ValueBool() {
+		resp.Diagnostics.AddAttributeWarning(path.Root("allow_reboot"), "This restarts the server",
+			"The server is restarted when it joins the private network, unless it is off or on the network already.")
+	}
+	if plan.ServerID.IsUnknown() {
 		return
 	}
 	// A new one: say so now if the server can't join. Anything else that is
@@ -98,7 +120,8 @@ func (r *serverPrivateNetworkResource) Create(ctx context.Context, req resource.
 	r.apply(ctx, req.Plan, &resp.State, &resp.Diagnostics)
 }
 
-// Update is only for a server that didn't exist before.
+// Update is for a server that didn't exist before, or for allow_reboot alone,
+// where the server has joined already.
 func (r *serverPrivateNetworkResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	r.apply(ctx, req.Plan, &resp.State, &resp.Diagnostics)
 }
@@ -119,10 +142,15 @@ func (r *serverPrivateNetworkResource) apply(ctx context.Context, plan tfsdk.Pla
 		diags.AddError("Could not put the server on the private network", err.Error())
 		return
 	}
-	if joined {
-		diags.AddWarning("The private network needs a reboot",
-			"Reboot server "+model.ServerID.ValueString()+" in the HostHatch console to get the network interface. "+
-				"A reboot from inside the server isn't enough.")
+	if joined && !model.AllowReboot.ValueBool() {
+		diags.AddWarning("The private network needs a reboot", rebootHint("server "+model.ServerID.ValueString()))
+	} else if joined {
+		// Not an error: that would have the next apply take the server off the
+		// network, and put it back.
+		if _, err := r.data.restart(ctx, model.Project.ValueString(), model.ServerID.ValueString()); err != nil {
+			diags.AddWarning("The server couldn't be restarted", "It has joined the private network, but needs a reboot for it. "+
+				"Check on server "+model.ServerID.ValueString()+" in the HostHatch console: "+err.Error())
+		}
 	}
 	diags.Append(state.Set(ctx, &model)...)
 }
@@ -202,4 +230,5 @@ func (r *serverPrivateNetworkResource) ImportState(ctx context.Context, req reso
 	}
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("project"), project)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("server_id"), id)...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("allow_reboot"), false)...)
 }

@@ -63,10 +63,11 @@ resource "hosthatch_server_firewall_groups" "web" {
 - `hostname` (String) The hostname, such as `web-01.example.com` or `web-01`. Changing it renames the server at HostHatch. The system on the server keeps its old hostname until it is reinstalled, or changed there too.
 - `image` (String) The image to install, such as `debian13`. Changing it erases the server's disk, and needs `allow_reinstall`.
 - `location` (String) The location's code, such as `AMS`. Changing it **cancels the server and orders a new one**.
-- `product_id` (Number) The product's ID, from the `hosthatch_product` data source. Changing it orders an upgrade, which takes effect when you next reboot the server through HostHatch. Servers can't be downgraded.
+- `product_id` (Number) The product's ID, from the `hosthatch_product` data source. Changing it orders an upgrade, which takes effect when the server is next rebooted through HostHatch: see `allow_reboot`. Servers can't be downgraded.
 
 ### Optional
 
+- `allow_reboot` (Boolean) Whether to restart the server after an upgrade, so that it takes effect. The system is asked to shut down, and its power is cut if it takes longer than a minute. A server that is off stays off. Defaults to `false`, where you have to reboot it in the HostHatch console or through its API: a reboot from inside the server isn't enough.
 - `allow_reinstall` (Boolean) Whether changing `image` may reinstall the server, which **erases its disk**. Defaults to `false`, where such a change fails the plan.
 - `billing_cycle` (String) `monthly`, `quarterly`, `semiannually`, `annually`, `biennially` or `triennially`, if the product has it. Defaults to the product's default. It can't be changed later.
 - `cancellation` (String) What destroying this resource does. `immediate`, the default, powers the server off, and deletes it as soon as HostHatch gets to it, which can take hours. `end_of_term` lets it run until the end of the paid term, **without its firewall groups** if they were destroyed too. Apply a change to this before destroying.

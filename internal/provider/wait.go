@@ -21,15 +21,18 @@ var waits = struct {
 	payment time.Duration
 	order   time.Duration
 	action  time.Duration
+	// shutdown is for a system to shut down before its power is cut.
+	shutdown time.Duration
 	// cancel is only for a prompt cancellation: HostHatch may also take longer
 	// than is worth waiting for, and nothing depends on it.
 	cancel time.Duration
 }{
-	poll:    5 * time.Second,
-	payment: time.Minute,
-	order:   30 * time.Minute,
-	action:  30 * time.Minute,
-	cancel:  time.Minute,
+	poll:     5 * time.Second,
+	payment:  time.Minute,
+	order:    30 * time.Minute,
+	action:   30 * time.Minute,
+	shutdown: time.Minute,
+	cancel:   time.Minute,
 }
 
 // poll calls check until it reports that it is done, or the timeout is over. It
@@ -112,6 +115,51 @@ func (d *providerData) waitForAction(ctx context.Context, project string, action
 		return fmt.Errorf("action %d failed", action.ID)
 	}
 	return nil
+}
+
+// restart shuts a server down, or cuts its power if that takes too long, and
+// starts it again, which applies its pending changes. It leaves a server alone
+// that is off already, and returns whether it restarted it.
+func (d *providerData) restart(ctx context.Context, project, id string) (bool, error) {
+	server, err := d.client.GetServer(ctx, project, id)
+	if err != nil {
+		return false, err
+	}
+	if server.Status == hosthatch.ServerStopped {
+		return false, nil
+	}
+
+	// From here on, an interrupted apply must not leave the server off.
+	ctx = context.WithoutCancel(ctx)
+	action, err := d.client.ShutDownServer(ctx, project, id)
+	if err != nil {
+		return false, err
+	}
+	// If this fails, the power is cut below.
+	_ = d.waitForAction(ctx, project, action)
+	_, _ = poll(ctx, waits.shutdown, func() (bool, error) {
+		server, err := d.client.GetServer(ctx, project, id)
+		return err == nil && server.Status == hosthatch.ServerStopped, nil
+	})
+	offErr := d.powerOff(ctx, project, id)
+
+	// Even if cutting the power failed: it may have been carried out.
+	if action, err = d.client.PowerOnServer(ctx, project, id); err == nil {
+		err = d.waitForAction(ctx, project, action)
+	}
+	if err != nil {
+		return false, fmt.Errorf("it was shut down, and may still be off: %w", err)
+	}
+	if offErr != nil {
+		return false, fmt.Errorf("it didn't shut down: %w", offErr)
+	}
+	return true, nil
+}
+
+// rebootHint is how to apply changes that need a reboot.
+func rebootHint(server string) string {
+	return fmt.Sprintf("Reboot %s in the HostHatch console or through its API. A reboot from inside the server isn't enough. "+
+		"Set allow_reboot = true to have this done for you next time.", server)
 }
 
 // powerOff makes sure that a cancelled server is off. One that is gone is.
