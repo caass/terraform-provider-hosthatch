@@ -1,3 +1,10 @@
+## 0.2.0 (Unreleased)
+
+FEATURES:
+
+* **New Resource:** `hosthatch_reverse_dns`
+* **New Resource:** `hosthatch_server_private_network`
+
 ## 0.1.0 (January 1, 2027)
 
 FEATURES:

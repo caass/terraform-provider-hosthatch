@@ -156,8 +156,11 @@ func (s *Server) addServer(project, id string, in hosthatch.ServerOrder, plan st
 		Location: hosthatch.ServerLocation{Code: &in.Location},
 		Image:    hosthatch.ServerImage{Name: &in.Image},
 		Plan:     hosthatch.ServerPlan{Name: &plan},
-		Network:  hosthatch.ServerNetwork{IPv4: []hosthatch.IPv4Address{{Address: fmt.Sprintf("192.0.2.%d", n), Primary: true}}},
-		Billing:  &hosthatch.ServerBilling{BillingCycle: &in.BillingCycle, UpgradeableTo: s.upgradesFrom(in.ProductID)},
+		Network: hosthatch.ServerNetwork{
+			IPv4:           []hosthatch.IPv4Address{{Address: fmt.Sprintf("192.0.2.%d", n), Primary: true}},
+			PrivateNetwork: privateNetwork(true, false),
+		},
+		Billing: &hosthatch.ServerBilling{BillingCycle: &in.BillingCycle, UpgradeableTo: s.upgradesFrom(in.ProductID)},
 	}
 	if in.IPv6 {
 		enableIPv6(server)
@@ -336,6 +339,10 @@ func (s *Server) startAction(w http.ResponseWriter, r *http.Request, server *hos
 		}
 	case "power-off":
 		server.Status = hosthatch.ServerStopped
+	case "enable-private-network", "disable-private-network":
+		if !changePrivateNetwork(w, server, r.PathValue("action") == "enable-private-network") {
+			return
+		}
 	case "enable-ipv6":
 		if len(server.Network.IPv6) > 0 {
 			problem(w, http.StatusConflict, "already_enabled", "The server has IPv6.", nil)

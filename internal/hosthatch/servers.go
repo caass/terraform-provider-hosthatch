@@ -58,6 +58,15 @@ type ServerPlan struct {
 type ServerNetwork struct {
 	IPv4 []IPv4Address `json:"ipv4"`
 	IPv6 []IPv6Subnet  `json:"ipv6"`
+	// PrivateNetwork is nil when it couldn't be read.
+	PrivateNetwork *PrivateNetwork `json:"private_network"`
+}
+
+// PrivateNetwork is whether a server is on its location's private network. Nil
+// fields aren't known.
+type PrivateNetwork struct {
+	Eligible *bool `json:"eligible"`
+	Enabled  *bool `json:"enabled"`
 }
 
 // IPv4Address is one of a server's addresses.
@@ -154,6 +163,17 @@ func (c *Client) PowerOffServer(ctx context.Context, project, id string) (*Actio
 // EnableIPv6 routes an IPv6 subnet to a server. This can't be undone.
 func (c *Client) EnableIPv6(ctx context.Context, project, id string) (*Action, error) {
 	return c.startAction(ctx, project, id, "enable-ipv6", nil)
+}
+
+// EnablePrivateNetwork attaches a server to its location's private network, as
+// of its next reboot. One that is attached is a CodeAlreadyEnabled error.
+func (c *Client) EnablePrivateNetwork(ctx context.Context, project, id string) (*Action, error) {
+	return c.startAction(ctx, project, id, "enable-private-network", nil)
+}
+
+// DisablePrivateNetwork takes a server off its location's private network.
+func (c *Client) DisablePrivateNetwork(ctx context.Context, project, id string) (*Action, error) {
+	return c.startAction(ctx, project, id, "disable-private-network", nil)
 }
 
 // SetServerFirewallGroups replaces the groups attached to a server.

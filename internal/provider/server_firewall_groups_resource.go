@@ -6,13 +6,10 @@ import (
 	"context"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
-	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -52,23 +49,8 @@ func (r *serverFirewallGroupsResource) Schema(_ context.Context, _ resource.Sche
 			"**SSH included**. Destroying this resource detaches every group, which leaves the server **open to all " +
 			"traffic**. HostHatch applies changes in the background, shortly after the apply finishes.",
 		Attributes: map[string]schema.Attribute{
-			"project": projectAttribute(),
-			"server_id": schema.StringAttribute{
-				MarkdownDescription: "The server's ID. Always set this. It may only be null for a `hosthatch_server` whose " +
-					"order isn't complete, such as one waiting for payment: the groups are then attached by the first " +
-					"apply after the server exists. Changing it creates a new resource.",
-				// Not required: a reference to such a server would fail every plan,
-				// with an error that doesn't say why.
-				Optional:   true,
-				Validators: []validator.String{stringvalidator.LengthAtLeast(1)},
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplaceIf(
-						func(_ context.Context, req planmodifier.StringRequest, resp *stringplanmodifier.RequiresReplaceIfFuncResponse) {
-							resp.RequiresReplace = !req.StateValue.IsNull()
-						},
-						"Changing the server creates a new resource.", "Changing the server creates a new resource."),
-				},
-			},
+			"project":   projectAttribute(),
+			"server_id": serverIDAttribute("the groups are then attached"),
 			"firewall_group_ids": schema.SetAttribute{
 				MarkdownDescription: "The IDs of every group to attach, from the server's project.",
 				ElementType:         types.Int64Type,
@@ -81,21 +63,12 @@ func (r *serverFirewallGroupsResource) Schema(_ context.Context, _ resource.Sche
 
 func (r *serverFirewallGroupsResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	r.projectResource.ModifyPlan(ctx, req, resp)
-	if req.Plan.Raw.IsNull() {
-		return
-	}
-	var server types.String
-	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("server_id"), &server)...)
-	if server.IsNull() {
-		warnNoServer(&resp.Diagnostics)
+	if !req.Plan.Raw.IsNull() && isNull(ctx, req.Plan, "server_id", &resp.Diagnostics) {
+		warnNoServer(&resp.Diagnostics, firewallGroupsWait)
 	}
 }
 
-func warnNoServer(diags *diag.Diagnostics) {
-	diags.AddAttributeWarning(path.Root("server_id"), "No firewall groups are attached yet",
-		"server_id is null, which means that the server doesn't exist yet. If its order is waiting for payment, pay the "+
-			"invoice, and apply again once the server is ready. Until then the server has no firewall.")
-}
+const firewallGroupsWait = "No firewall groups are attached until then, so the server is open to all traffic once it starts."
 
 func (r *serverFirewallGroupsResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	r.apply(ctx, req.Plan, &resp.State, &resp.Diagnostics)
@@ -112,7 +85,7 @@ func (r *serverFirewallGroupsResource) apply(ctx context.Context, plan tfsdk.Pla
 		return
 	}
 	if model.ServerID.IsNull() {
-		warnNoServer(diags)
+		warnNoServer(diags, firewallGroupsWait)
 		diags.Append(state.Set(ctx, &model)...)
 		return
 	}

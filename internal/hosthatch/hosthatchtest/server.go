@@ -47,6 +47,7 @@ type Server struct {
 	servers  map[string]*hosthatch.Server // By "project/id".
 	orders   []*Order
 	hold     string            // The status new orders stop at, if any.
+	ptrs     map[string]string // By "project/id/address".
 	slow     bool              // Cancelled servers aren't deleted.
 	replays  map[string]any    // What requests answered, by Idempotency-Key.
 	cancels  map[string]string // When servers were cancelled, by "project/id".
@@ -64,6 +65,7 @@ func New(t testing.TB, projects ...string) *Server {
 		servers:  map[string]*hosthatch.Server{},
 		replays:  map[string]any{},
 		cancels:  map[string]string{},
+		ptrs:     map[string]string{},
 		nextID:   1000,
 	}
 	for _, p := range projects {
@@ -79,6 +81,7 @@ func New(t testing.TB, projects ...string) *Server {
 	mux.HandleFunc("DELETE /projects/{project}/ssh-keys/{id}/{$}", s.deleteSSHKey)
 	s.firewallRoutes(mux)
 	s.serverRoutes(mux)
+	s.networkRoutes(mux)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
 
 	srv := httptest.NewServer(s.middleware(mux))

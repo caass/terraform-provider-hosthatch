@@ -12,13 +12,14 @@ import (
 
 // Error codes the provider acts on. The API has more, and may add others.
 const (
-	CodeConflict   = "conflict"
-	CodeGroupInUse = "group_in_use"
-	CodeKeyExists  = "key_exists"
-	CodeNameTaken  = "name_taken"
-	CodeNotFound   = "not_found"
-	CodeRuleExists = "rule_exists"
-	CodeUpstream   = "upstream_error"
+	CodeAlreadyEnabled = "already_enabled"
+	CodeConflict       = "conflict"
+	CodeGroupInUse     = "group_in_use"
+	CodeKeyExists      = "key_exists"
+	CodeNameTaken      = "name_taken"
+	CodeNotFound       = "not_found"
+	CodeRuleExists     = "rule_exists"
+	CodeUpstream       = "upstream_error"
 )
 
 // Error is an error answer from the API, an RFC 9457 problem document.
