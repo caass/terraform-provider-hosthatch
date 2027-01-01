@@ -1,64 +1,48 @@
-# Terraform Provider Scaffolding (Terraform Plugin Framework)
+# OpenTofu provider for HostHatch
 
-_This template repository is built on the [Terraform Plugin Framework](https://github.com/hashicorp/terraform-plugin-framework). The template repository built on the [Terraform Plugin SDK](https://github.com/hashicorp/terraform-plugin-sdk) can be found at [terraform-provider-scaffolding](https://github.com/hashicorp/terraform-provider-scaffolding). See [Which SDK Should I Use?](https://developer.hashicorp.com/terraform/plugin/framework-benefits) in the Terraform documentation for additional information._
+Manage [HostHatch](https://hosthatch.com) resources with [OpenTofu](https://opentofu.org).
 
-This repository is a *template* for a [Terraform](https://www.terraform.io) provider. It is intended as a starting point for creating Terraform providers, containing:
+Early development: only SSH keys are supported so far, and nothing has been released yet.
 
-- A resource and a data source (`internal/provider/`),
-- Examples (`examples/`) and generated documentation (`docs/`),
-- Miscellaneous meta files.
+## Usage
 
-These files contain boilerplate code that you will need to edit to create your own Terraform provider. Tutorials for creating Terraform providers can be found on the [HashiCorp Developer](https://developer.hashicorp.com/terraform/tutorials/providers-plugin-framework) platform. _Terraform Plugin Framework specific guides are titled accordingly._
+```hcl
+terraform {
+  required_providers {
+    hosthatch = {
+      source = "caass/hosthatch"
+    }
+  }
+}
 
-Please see the [GitHub template repository documentation](https://help.github.com/en/github/creating-cloning-and-archiving-repositories/creating-a-repository-from-a-template) for how to create a new repository from this template on GitHub.
+provider "hosthatch" {
+  project = "my-project" # or HOSTHATCH_PROJECT
+}
 
-Once you've written your provider, you'll want to [publish it on the Terraform Registry](https://developer.hashicorp.com/terraform/registry/providers/publishing) so that others can use it.
-
-## Requirements
-
-- [Terraform](https://developer.hashicorp.com/terraform/downloads) >= 1.0
-- [Go](https://golang.org/doc/install) >= 1.24
-
-## Building the Provider
-
-1. Clone the repository
-1. Enter the repository directory
-1. Build the provider using the Go `install` command:
-
-```shell
-go install
+resource "hosthatch_ssh_key" "laptop" {
+  name       = "laptop"
+  public_key = file("~/.ssh/id_ed25519.pub")
+}
 ```
 
-## Adding Dependencies
+Create an API key on your [HostHatch profile page](https://console.hosthatch.com/users/profile/)
+and set it as `HOSTHATCH_API_KEY`. See [`docs/`](docs/) for the full reference.
 
-This provider uses [Go modules](https://github.com/golang/go/wiki/Modules).
-Please see the Go documentation for the most up to date information about using Go modules.
+## Development
 
-To add a new dependency `github.com/author/dependency` to your Terraform provider:
+You need [Go](https://go.dev), [OpenTofu](https://opentofu.org) and [jq](https://jqlang.org).
 
-```shell
-go get github.com/author/dependency
-go mod tidy
-```
+| Command | What it does |
+|---|---|
+| `make test` | Unit tests |
+| `make testacc` | Runs the provider through `tofu` against an in-memory fake of the API. No API key needed, and nothing is ordered |
+| `make lint` | Runs golangci-lint |
+| `make generate` | Formats the examples and regenerates `docs/` |
 
-Then commit the changes to `go.mod` and `go.sum`.
+- `internal/hosthatch`: the API client
+- `internal/hosthatch/hosthatchtest`: the fake API
+- `internal/provider`: the provider itself
+- `openapi.json`: the version of HostHatch's API description this is written against
 
-## Using the Provider
-
-Fill this in for each provider
-
-## Developing the Provider
-
-If you wish to work on the provider, you'll first need [Go](http://www.golang.org) installed on your machine (see [Requirements](#requirements) above).
-
-To compile the provider, run `go install`. This will build the provider and put the provider binary in the `$GOPATH/bin` directory.
-
-To generate or update documentation, run `make generate`.
-
-In order to run the full suite of Acceptance tests, run `make testacc`.
-
-*Note:* Acceptance tests create real resources, and often cost money to run.
-
-```shell
-make testacc
-```
+Development happens on [Codeberg](https://codeberg.org/caass/terraform-provider-hosthatch).
+The GitHub repository is a mirror that builds the releases.
