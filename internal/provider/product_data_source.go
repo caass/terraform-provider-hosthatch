@@ -146,7 +146,7 @@ func (d *productDataSource) Read(ctx context.Context, req datasource.ReadRequest
 		model.Project = types.StringValue(d.data.project)
 	}
 
-	products, err := d.data.client.ListProducts(ctx, model.Project.ValueString())
+	products, err := d.data.products(ctx, model.Project.ValueString())
 	if err != nil {
 		resp.Diagnostics.AddError("Could not list the products", err.Error())
 		return

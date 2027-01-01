@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package provider
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"go.swag.lgbt/terraform-provider-hosthatch/internal/hosthatch"
+)
+
+// waits are how long to wait for things HostHatch does in the background.
+// Tests shorten them.
+var waits = struct {
+	poll time.Duration
+	// payment is for an order to be paid from account credit. One that needs a
+	// person isn't worth blocking on: the apply can't show the invoice's link
+	// until it ends.
+	payment time.Duration
+	order   time.Duration
+	action  time.Duration
+	cancel  time.Duration
+}{
+	poll:    5 * time.Second,
+	payment: time.Minute,
+	order:   30 * time.Minute,
+	action:  30 * time.Minute,
+	cancel:  10 * time.Minute,
+}
+
+// poll calls check until it reports that it is done, or the timeout is over. It
+// returns whether it was done.
+func poll(ctx context.Context, timeout time.Duration, check func() (done bool, err error)) (bool, error) {
+	deadline := time.Now().Add(timeout)
+	for {
+		done, err := check()
+		if done || err != nil {
+			return done, err
+		}
+		if time.Now().After(deadline) {
+			return false, nil
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(waits.poll):
+		}
+	}
+}
+
+// waitForOrder waits for an order to be final, or to need someone. It always
+// returns the order as last seen.
+func (d *providerData) waitForOrder(ctx context.Context, project string, order *hosthatch.Order) (*hosthatch.Order, error) {
+	start := time.Now()
+	_, err := poll(ctx, waits.order, func() (bool, error) {
+		// Also when it was placed a moment ago: the first answer may only have
+		// its id.
+		current, err := d.client.GetOrder(ctx, project, order.ID)
+		if err != nil {
+			return false, err
+		}
+		order = current
+		needsSomeone := order.Status == hosthatch.OrderAwaitingPayment || order.Status == hosthatch.OrderUnderReview
+		return order.IsFinal() || needsSomeone && time.Since(start) > waits.payment, nil
+	})
+	return order, err
+}
+
+// describeOpenOrder says where an order stands, and what to do about it.
+func describeOpenOrder(o *hosthatch.Order) string {
+	switch o.Status {
+	case hosthatch.OrderAwaitingPayment:
+		text := fmt.Sprintf("Order %d is waiting for payment.", o.ID)
+		if o.Invoice != nil {
+			if o.Invoice.Total != nil {
+				text += fmt.Sprintf(" The invoice is for %s %s.", *o.Invoice.Total, o.Invoice.Currency)
+			}
+			text += " The project's owner can pay it at " + o.Invoice.URL
+		}
+		return text
+	case hosthatch.OrderUnderReview:
+		return fmt.Sprintf("HostHatch is reviewing order %d, and replies in the ticket it opened for it.", o.ID)
+	case "":
+		return fmt.Sprintf("Order %d was placed, but its status isn't known.", o.ID)
+	default:
+		return fmt.Sprintf("Order %d is %s.", o.ID, o.Status)
+	}
+}
+
+// waitForAction waits for an action to succeed.
+func (d *providerData) waitForAction(ctx context.Context, project string, action *hosthatch.Action) error {
+	done, err := poll(ctx, waits.action, func() (bool, error) {
+		current, err := d.client.GetAction(ctx, project, action.ID)
+		if err != nil {
+			return false, err
+		}
+		action = current
+		return action.Status == hosthatch.ActionSuccess || action.Status == hosthatch.ActionError, nil
+	})
+	switch {
+	case err != nil:
+		return fmt.Errorf("could not check on action %d: %w", action.ID, err)
+	case !done:
+		return fmt.Errorf("action %d is still %s after %s", action.ID, action.Status, waits.action)
+	case action.Status == hosthatch.ActionError && action.Error != nil:
+		return errors.New(action.Error.Message)
+	case action.Status == hosthatch.ActionError:
+		return fmt.Errorf("action %d failed", action.ID)
+	}
+	return nil
+}
+
+// waitForServerGone waits for a cancelled server to be deleted.
+func (d *providerData) waitForServerGone(ctx context.Context, project, id string) (bool, error) {
+	return poll(ctx, waits.cancel, func() (bool, error) {
+		_, err := d.client.GetServer(ctx, project, id)
+		if hosthatch.IsCode(err, hosthatch.CodeNotFound) {
+			return true, d.confirmGone(ctx, project)
+		}
+		return false, err
+	})
+}

@@ -18,6 +18,7 @@ const (
 	CodeNameTaken  = "name_taken"
 	CodeNotFound   = "not_found"
 	CodeRuleExists = "rule_exists"
+	CodeUpstream   = "upstream_error"
 )
 
 // Error is an error answer from the API, an RFC 9457 problem document.
@@ -32,6 +33,10 @@ type Error struct {
 	KeyID int64 `json:"key_id"`
 	// GroupID is the group that has the name on CodeNameTaken.
 	GroupID int64 `json:"group_id"`
+	// OrderID and ActionID are the order or action a failed request may have
+	// placed or started.
+	OrderID  int64 `json:"order_id"`
+	ActionID int64 `json:"action_id"`
 	// Servers are the ones a group is attached to on CodeGroupInUse.
 	Servers []string `json:"servers"`
 }

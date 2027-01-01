@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"sync"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -46,6 +47,28 @@ type providerData struct {
 	client *hosthatch.Client
 	// project is the default project, or empty.
 	project string
+
+	mu        sync.Mutex
+	catalogue map[string][]hosthatch.Product
+}
+
+// products returns a project's catalogue. It is read once for each run of the
+// provider, since every server needs it.
+func (d *providerData) products(ctx context.Context, project string) ([]hosthatch.Product, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if products, ok := d.catalogue[project]; ok {
+		return products, nil
+	}
+	products, err := d.client.ListProducts(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	if d.catalogue == nil {
+		d.catalogue = map[string][]hosthatch.Product{}
+	}
+	d.catalogue[project] = products
+	return products, nil
 }
 
 // New returns a constructor for the provider.
@@ -142,6 +165,7 @@ func (p *hosthatchProvider) Resources(context.Context) []func() resource.Resourc
 	return []func() resource.Resource{
 		newFirewallGroupResource,
 		newServerFirewallGroupsResource,
+		newServerResource,
 		newSSHKeyResource,
 	}
 }

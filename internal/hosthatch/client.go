@@ -6,6 +6,7 @@ package hosthatch
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -84,13 +85,22 @@ func New(cfg Config) (*Client, error) {
 //
 // It retries rate limits and upstream failures. That is safe for reads, and for
 // changes the API makes safe to repeat, which is every change that neither
-// starts an action nor places an order. Those need an Idempotency-Key, which
-// this doesn't send yet.
+// starts an action nor places an order. Use doOnce for those.
 //
 // uncertain reports whether an attempt before the last one may have taken
 // effect although its answer was lost, so that a create answered with a
 // conflict may have conflicted with itself.
 func (c *Client) do(ctx context.Context, method, path string, in, out any) (uncertain bool, err error) {
+	return c.send(ctx, method, path, "", in, out)
+}
+
+// doOnce is do for a request that starts an action or places an order. However
+// often it is sent, the API carries it out once.
+func (c *Client) doOnce(ctx context.Context, path string, in, out any) (uncertain bool, err error) {
+	return c.send(ctx, http.MethodPost, path, rand.Text(), in, out)
+}
+
+func (c *Client) send(ctx context.Context, method, path, idempotencyKey string, in, out any) (uncertain bool, err error) {
 	var body []byte
 	if in != nil {
 		if body, err = json.Marshal(in); err != nil {
@@ -100,7 +110,7 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) (unce
 
 	wait := c.retryWait
 	for attempt := 1; ; attempt++ {
-		result := c.attempt(ctx, method, path, body, out)
+		result := c.attempt(ctx, method, path, idempotencyKey, body, out)
 		tflog.Debug(ctx, "HostHatch API request", map[string]any{
 			"method": method, "path": path, "status": result.status, "attempt": attempt,
 		})
@@ -140,7 +150,7 @@ type attemptResult struct {
 	retryAfter *time.Duration // How long the API asked to wait, if it did.
 }
 
-func (c *Client) attempt(ctx context.Context, method, path string, body []byte, out any) attemptResult {
+func (c *Client) attempt(ctx context.Context, method, path, idempotencyKey string, body []byte, out any) attemptResult {
 	var reader io.Reader
 	if body != nil {
 		reader = bytes.NewReader(body)
@@ -153,6 +163,9 @@ func (c *Client) attempt(ctx context.Context, method, path string, body []byte, 
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if idempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", idempotencyKey)
 	}
 	if c.userAgent != "" {
 		req.Header.Set("User-Agent", c.userAgent)

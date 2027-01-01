@@ -45,6 +45,10 @@ type Server struct {
 	products []hosthatch.Product
 	groups   map[string]map[int64]*hosthatch.FirewallGroup
 	servers  map[string]*hosthatch.Server // By "project/id".
+	orders   []*Order
+	hold     string            // The status new orders stop at, if any.
+	replays  map[string]any    // What requests answered, by Idempotency-Key.
+	cancels  map[string]string // When servers were cancelled, by "project/id".
 	nextID   int64
 	faults   []Fault
 	requests []string
@@ -57,6 +61,8 @@ func New(t testing.TB, projects ...string) *Server {
 		projects: map[string]map[int64]*hosthatch.SSHKey{},
 		groups:   map[string]map[int64]*hosthatch.FirewallGroup{},
 		servers:  map[string]*hosthatch.Server{},
+		replays:  map[string]any{},
+		cancels:  map[string]string{},
 		nextID:   1000,
 	}
 	for _, p := range projects {
@@ -71,6 +77,7 @@ func New(t testing.TB, projects ...string) *Server {
 	mux.HandleFunc("PATCH /projects/{project}/ssh-keys/{id}/{$}", s.renameSSHKey)
 	mux.HandleFunc("DELETE /projects/{project}/ssh-keys/{id}/{$}", s.deleteSSHKey)
 	s.firewallRoutes(mux)
+	s.serverRoutes(mux)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
 
 	srv := httptest.NewServer(s.middleware(mux))

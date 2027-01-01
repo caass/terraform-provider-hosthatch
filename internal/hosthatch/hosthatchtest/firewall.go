@@ -10,13 +10,6 @@ import (
 	"go.swag.lgbt/terraform-provider-hosthatch/internal/hosthatch"
 )
 
-// AddServer adds a server with no firewall groups to a project.
-func (s *Server) AddServer(project, id string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.servers[project+"/"+id] = &hosthatch.Server{ID: id, FirewallGroups: []int64{}}
-}
-
 // ServerGroups returns the firewall groups attached to a server.
 func (s *Server) ServerGroups(project, id string) []int64 {
 	s.mu.Lock()
@@ -68,9 +61,6 @@ func (s *Server) firewallRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+group+"rules/{$}", s.withGroup(s.createRule))
 	mux.HandleFunc("PATCH "+group+"rules/{rule}/{$}", s.withGroup(s.changeRule))
 	mux.HandleFunc("DELETE "+group+"rules/{rule}/{$}", s.withGroup(s.deleteRule))
-	mux.HandleFunc("GET /projects/{project}/servers/{id}/{$}", s.withServer(func(w http.ResponseWriter, _ *http.Request, srv *hosthatch.Server) {
-		reply(w, http.StatusOK, srv)
-	}))
 	mux.HandleFunc("PUT /projects/{project}/servers/{id}/firewall-groups/{$}", s.withServer(s.setServerGroups))
 }
 

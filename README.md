@@ -2,8 +2,8 @@
 
 Manage [HostHatch](https://hosthatch.com) resources with [OpenTofu](https://opentofu.org).
 
-Early development: SSH keys, firewall groups and product lookups are supported so
-far, servers are not, and nothing has been released yet.
+Early development: nothing has been released yet, and ordering servers has only been
+tested against a fake of the API.
 
 ## Usage
 
