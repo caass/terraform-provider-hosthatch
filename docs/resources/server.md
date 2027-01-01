@@ -69,7 +69,7 @@ resource "hosthatch_server_firewall_groups" "web" {
 
 - `allow_reinstall` (Boolean) Whether changing `image` may reinstall the server, which **erases its disk**. Defaults to `false`, where such a change fails the plan.
 - `billing_cycle` (String) `monthly`, `quarterly`, `semiannually`, `annually`, `biennially` or `triennially`, if the product has it. Defaults to the product's default. It can't be changed later.
-- `cancellation` (String) What destroying this resource does. `immediate`, the default, powers the server off, and deletes it as soon as HostHatch gets to it, which can take longer than the destroy does. `end_of_term` lets it run until the end of the paid term, **without its firewall groups** if they were destroyed too. Apply a change to this before destroying.
+- `cancellation` (String) What destroying this resource does. `immediate`, the default, powers the server off, and deletes it as soon as HostHatch gets to it, which can take hours. `end_of_term` lets it run until the end of the paid term, **without its firewall groups** if they were destroyed too. Apply a change to this before destroying.
 - `ipv6` (Boolean) Whether to route an IPv6 /64 to the server. Defaults to `false` for a new server. It can be turned on later, but not off.
 - `project` (String) The slug of the project it belongs to. Defaults to the provider's project. It can't be changed here: move the server in the console, and import it again.
 - `ssh_key_ids` (Set of Number) The IDs of the SSH keys to install the server with. Changing them has no effect on the server until it is next reinstalled.

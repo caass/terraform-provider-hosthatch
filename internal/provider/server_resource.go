@@ -205,7 +205,7 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			},
 			"cancellation": schema.StringAttribute{
 				MarkdownDescription: "What destroying this resource does. `immediate`, the default, powers the server " +
-					"off, and deletes it as soon as HostHatch gets to it, which can take longer than the destroy does. `end_of_term` lets it run until the end of the paid term, **without its firewall groups** if they were destroyed too. Apply a change to this before destroying.",
+					"off, and deletes it as soon as HostHatch gets to it, which can take hours. `end_of_term` lets it run until the end of the paid term, **without its firewall groups** if they were destroyed too. Apply a change to this before destroying.",
 				Optional:   true,
 				Computed:   true,
 				Default:    stringdefault.StaticString(hosthatch.CancelImmediately),
@@ -764,7 +764,7 @@ func (r *serverResource) Delete(ctx context.Context, req resource.DeleteRequest,
 			}
 			resp.Diagnostics.AddWarning("The server isn't deleted yet",
 				fmt.Sprintf("HostHatch accepted the cancellation of server %s, and carries it out in the background, which can "+
-					"take a while. %s\n\nOpenTofu no longer manages it, so check in the console that it is deleted.", id, power))
+					"take hours. %s\n\nOpenTofu no longer manages it, so check in the console that it is deleted.", id, power))
 			return
 		}
 	}
