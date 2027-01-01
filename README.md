@@ -58,9 +58,7 @@ export HOSTHATCH_PROJECT=terraform-provider-hosthatch
 HOSTHATCH_API_KEY="$(op read 'op://...')" make testlive
 ```
 
-On GitHub, the "Live tests" workflow runs them weekly and on demand, with
-`HOSTHATCH_API_KEY` (a secret) and `HOSTHATCH_PROJECT` (a variable) from the
-`hosthatch-live` environment.
+They aren't part of CI, so no HostHatch credentials are kept on GitHub.
 
 Development happens on [Codeberg](https://codeberg.org/caass/terraform-provider-hosthatch).
 The GitHub repository is a mirror that builds the releases.
