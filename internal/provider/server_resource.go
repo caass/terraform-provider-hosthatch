@@ -120,7 +120,9 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 		MarkdownDescription: "A server.\n\n" +
 			"~> **Creating this resource places an order**, which is charged to the billing account of the project's " +
 			"owner. Changing `product_id` orders an upgrade. Destroying it cancels the server, which by default " +
-			"deletes it and everything on it at once. The API key needs to be the owner's.\n\n" +
+			"deletes it and everything on it.\n\n" +
+			"Only the project owner's API key can order and upgrade servers. An admin's can cancel them, and a member's " +
+			"can do the rest.\n\n" +
 			"An order is paid from account credit when that covers the invoice. Otherwise the apply finishes with a " +
 			"warning that links to the invoice, and the server has an `order_id` but no `id` yet. Pay the invoice, and " +
 			"apply again to finish whatever depends on the server.\n\n" +
@@ -142,8 +144,10 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Validators: []validator.String{stringvalidator.RegexMatches(projectSlug, projectSlugMessage)},
 			},
 			"hostname": schema.StringAttribute{
-				MarkdownDescription: "The hostname, such as `web-01.example.com` or `web-01`.",
-				Required:            true,
+				MarkdownDescription: "The hostname, such as `web-01.example.com` or `web-01`. Changing it renames the " +
+					"server at HostHatch. The system on the server keeps its old hostname until it is reinstalled, or " +
+					"changed there too.",
+				Required: true,
 				Validators: []validator.String{
 					stringvalidator.LengthBetween(2, 64),
 					stringvalidator.RegexMatches(hostnamePattern, "must be labels of letters, digits and hyphens joined by dots"),
@@ -200,9 +204,9 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Default:  booldefault.StaticBool(false),
 			},
 			"cancellation": schema.StringAttribute{
-				MarkdownDescription: "What destroying this resource does. `immediate`, the default, deletes the server at " +
-					"once. `end_of_term` lets it run until the end of the paid term, unmanaged and **without any firewall " +
-					"groups** that were detached along with it. Apply a change to this before destroying.",
+				MarkdownDescription: "What destroying this resource does. `immediate`, the default, deletes the server as " +
+					"soon as HostHatch gets to it. That can take longer than the destroy does, and until then the server " +
+					"keeps running, **without its firewall groups** if they were destroyed too. `end_of_term` lets it run until the end of the paid term, just as unprotected. Apply a change to this before destroying.",
 				Optional:   true,
 				Computed:   true,
 				Default:    stringdefault.StaticString(hosthatch.CancelImmediately),
@@ -749,11 +753,12 @@ func (r *serverResource) Delete(ctx context.Context, req resource.DeleteRequest,
 		return
 	}
 	if err == nil {
-		// Whatever the server uses can only be deleted once it is gone.
 		var gone bool
 		if gone, err = r.data.waitForServerGone(ctx, project, id); err == nil && !gone {
 			resp.Diagnostics.AddWarning("The server isn't deleted yet",
-				fmt.Sprintf("HostHatch accepted the cancellation of server %s, but hasn't carried it out. Check on it in the console.", id))
+				fmt.Sprintf("HostHatch accepted the cancellation of server %s, and carries it out in the background, which can "+
+					"take a while. Until then the server keeps running, and is open to all traffic if its firewall groups "+
+					"were detached. OpenTofu no longer manages it, so check in the console that it is deleted.", id))
 			return
 		}
 	}

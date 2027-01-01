@@ -2,8 +2,7 @@
 
 Manage [HostHatch](https://hosthatch.com) resources with [OpenTofu](https://opentofu.org).
 
-Early development: nothing has been released yet, and ordering servers has only been
-tested against a fake of the API.
+Early development: nothing has been released yet.
 
 ## Usage
 

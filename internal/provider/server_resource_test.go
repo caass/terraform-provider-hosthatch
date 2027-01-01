@@ -24,7 +24,7 @@ const serverAddr = "hosthatch_server.test"
 func TestMain(m *testing.M) {
 	waits.poll = 5 * time.Millisecond
 	waits.payment = 20 * time.Millisecond
-	waits.order, waits.action, waits.cancel = time.Second, time.Second, time.Second
+	waits.order, waits.action, waits.cancel = time.Second, time.Second, 100*time.Millisecond
 	os.Exit(m.Run())
 }
 
@@ -205,12 +205,6 @@ func TestAccServer_refusedPlans(t *testing.T) {
 func TestAccServer_awaitingPayment(t *testing.T) {
 	s := newServerAPI(t)
 	s.HoldOrders("awaiting_payment")
-	attached := serverConfig(s) + `
-resource "hosthatch_server_firewall_groups" "test" {
-  server_id          = hosthatch_server.test.id
-  firewall_group_ids = []
-}
-`
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: testFactories,
 		Steps: []resource.TestStep{
@@ -227,12 +221,10 @@ resource "hosthatch_server_firewall_groups" "test" {
 				ConfigPlanChecks: expect(serverAddr, plancheck.ResourceActionNoop),
 			},
 			{Config: serverConfig(s, `hostname = "web-02"`), ExpectError: words("isn't ready yet")},
-			// What depends on the server waits, without taking the order down.
-			{Config: attached, ExpectError: words("server_id")},
 			{Config: testProvider(s, "acme"), ExpectError: words("can't be withdrawn")},
 			{
 				PreConfig:        func() { s.SettleOrders("completed") },
-				Config:           attached,
+				Config:           serverConfig(s),
 				ConfigPlanChecks: expect(serverAddr, plancheck.ResourceActionNoop),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					orderCount(s, "server", 1),
@@ -244,27 +236,61 @@ resource "hosthatch_server_firewall_groups" "test" {
 	})
 }
 
-// The same apply orders a server and attaches groups to it.
+// One apply orders a server and attaches groups to it. Until the order is paid
+// that mustn't fail, nor get in the way of other changes.
 func TestAccServer_awaitingPaymentWithDependents(t *testing.T) {
 	s := newServerAPI(t)
 	s.HoldOrders("awaiting_payment")
-	config := serverConfig(s) + `
-resource "hosthatch_server_firewall_groups" "test" {
-  server_id          = hosthatch_server.test.id
-  firewall_group_ids = []
-}
-`
+	config := func(group string) string {
+		return serverConfig(s) + groupConfig("test", group, "ingress", `{ protocol = "icmp" }`) +
+			strings.Replace(attachConfig("hosthatch_firewall_group.test.id"), `"8d41f0"`, "hosthatch_server.test.id", 1)
+	}
+	groups := func(want int) resource.TestCheckFunc {
+		return func(*terraform.State) error {
+			if got := s.ServerGroups("acme", s.ServerIDs("acme")[0]); len(got) != want {
+				return fmt.Errorf("groups = %v, want %d", got, want)
+			}
+			return nil
+		}
+	}
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: testFactories,
 		Steps: []resource.TestStep{
-			{Config: config, ExpectError: regexp.MustCompile("server_id")},
+			{Config: config("web"), Check: orderCount(s, "server", 1)},
 			{
-				PreConfig:        func() { s.SettleOrders("completed") },
-				Config:           config,
-				ConfigPlanChecks: expect(serverAddr, plancheck.ResourceActionNoop),
+				Config:           config("renamed"),
+				ConfigPlanChecks: expect(groupAddr, plancheck.ResourceActionUpdate),
 				Check:            orderCount(s, "server", 1),
 			},
+			{
+				PreConfig:        func() { s.SettleOrders("completed") },
+				Config:           config("renamed"),
+				ConfigPlanChecks: expect(attachAddr, plancheck.ResourceActionUpdate),
+				Check:            resource.ComposeTestCheckFunc(orderCount(s, "server", 1), groups(1)),
+			},
+			{
+				PreConfig:        func() { s.HoldOrders("") },
+				Config:           strings.Replace(config("renamed"), `"CHI"`, `"NYC"`, 1),
+				ConfigPlanChecks: expect(attachAddr, plancheck.ResourceActionReplace),
+				Check:            groups(1),
+			},
 		},
+	})
+}
+
+// HostHatch may take longer to delete a server than a destroy waits for it.
+func TestAccServer_slowCancellation(t *testing.T) {
+	s := newServerAPI(t)
+	s.HoldCancellations()
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testFactories,
+		CheckDestroy: func(*terraform.State) error {
+			if when := s.Cancellation("acme", s.ServerIDs("acme")[0]); when != "immediate" {
+				return fmt.Errorf("cancelled %q", when)
+			}
+			return nil
+		},
+		Steps: []resource.TestStep{{Config: serverConfig(s)}},
 	})
 }
 

@@ -21,13 +21,15 @@ var waits = struct {
 	payment time.Duration
 	order   time.Duration
 	action  time.Duration
-	cancel  time.Duration
+	// cancel is only for a prompt cancellation: HostHatch may also take longer
+	// than is worth waiting for, and nothing depends on it.
+	cancel time.Duration
 }{
 	poll:    5 * time.Second,
 	payment: time.Minute,
 	order:   30 * time.Minute,
 	action:  30 * time.Minute,
-	cancel:  10 * time.Minute,
+	cancel:  time.Minute,
 }
 
 // poll calls check until it reports that it is done, or the timeout is over. It

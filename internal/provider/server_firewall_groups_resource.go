@@ -54,10 +54,20 @@ func (r *serverFirewallGroupsResource) Schema(_ context.Context, _ resource.Sche
 		Attributes: map[string]schema.Attribute{
 			"project": projectAttribute(),
 			"server_id": schema.StringAttribute{
-				MarkdownDescription: "The server's ID. Changing it creates a new resource.",
-				Required:            true,
-				Validators:          []validator.String{stringvalidator.LengthAtLeast(1)},
-				PlanModifiers:       []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				MarkdownDescription: "The server's ID. Always set this. It may only be null for a `hosthatch_server` whose " +
+					"order isn't complete, such as one waiting for payment: the groups are then attached by the first " +
+					"apply after the server exists. Changing it creates a new resource.",
+				// Not required: a reference to such a server would fail every plan,
+				// with an error that doesn't say why.
+				Optional:   true,
+				Validators: []validator.String{stringvalidator.LengthAtLeast(1)},
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.RequiresReplaceIf(
+						func(_ context.Context, req planmodifier.StringRequest, resp *stringplanmodifier.RequiresReplaceIfFuncResponse) {
+							resp.RequiresReplace = !req.StateValue.IsNull()
+						},
+						"Changing the server creates a new resource.", "Changing the server creates a new resource."),
+				},
 			},
 			"firewall_group_ids": schema.SetAttribute{
 				MarkdownDescription: "The IDs of every group to attach, from the server's project.",
@@ -67,6 +77,24 @@ func (r *serverFirewallGroupsResource) Schema(_ context.Context, _ resource.Sche
 			},
 		},
 	}
+}
+
+func (r *serverFirewallGroupsResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	r.projectResource.ModifyPlan(ctx, req, resp)
+	if req.Plan.Raw.IsNull() {
+		return
+	}
+	var server types.String
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("server_id"), &server)...)
+	if server.IsNull() {
+		warnNoServer(&resp.Diagnostics)
+	}
+}
+
+func warnNoServer(diags *diag.Diagnostics) {
+	diags.AddAttributeWarning(path.Root("server_id"), "No firewall groups are attached yet",
+		"server_id is null, which means that the server doesn't exist yet. If its order is waiting for payment, pay the "+
+			"invoice, and apply again once the server is ready. Until then the server has no firewall.")
 }
 
 func (r *serverFirewallGroupsResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -81,6 +109,11 @@ func (r *serverFirewallGroupsResource) apply(ctx context.Context, plan tfsdk.Pla
 	var model serverFirewallGroupsModel
 	diags.Append(plan.Get(ctx, &model)...)
 	if diags.HasError() {
+		return
+	}
+	if model.ServerID.IsNull() {
+		warnNoServer(diags)
+		diags.Append(state.Set(ctx, &model)...)
 		return
 	}
 	err := r.data.client.SetServerFirewallGroups(ctx, model.Project.ValueString(), model.ServerID.ValueString(), model.FirewallGroupIDs)
@@ -98,6 +131,9 @@ func (r *serverFirewallGroupsResource) Read(ctx context.Context, req resource.Re
 		return
 	}
 
+	if model.ServerID.IsNull() {
+		return // Nothing is attached yet.
+	}
 	project := model.Project.ValueString()
 	server, err := r.data.client.GetServer(ctx, project, model.ServerID.ValueString())
 	if hosthatch.IsCode(err, hosthatch.CodeNotFound) {
@@ -127,6 +163,9 @@ func (r *serverFirewallGroupsResource) Delete(ctx context.Context, req resource.
 		return
 	}
 
+	if model.ServerID.IsNull() {
+		return
+	}
 	project := model.Project.ValueString()
 	err := r.data.client.SetServerFirewallGroups(ctx, project, model.ServerID.ValueString(), nil)
 	if hosthatch.IsCode(err, hosthatch.CodeNotFound) {

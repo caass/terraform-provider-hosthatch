@@ -4,7 +4,8 @@ page_title: "hosthatch_server Resource - hosthatch"
 subcategory: ""
 description: |-
   A server.
-  ~> Creating this resource places an order, which is charged to the billing account of the project's owner. Changing product_id orders an upgrade. Destroying it cancels the server, which by default deletes it and everything on it at once. The API key needs to be the owner's.
+  ~> Creating this resource places an order, which is charged to the billing account of the project's owner. Changing product_id orders an upgrade. Destroying it cancels the server, which by default deletes it and everything on it.
+  Only the project owner's API key can order and upgrade servers. An admin's can cancel them, and a member's can do the rest.
   An order is paid from account credit when that covers the invoice. Otherwise the apply finishes with a warning that links to the invoice, and the server has an order_id but no id yet. Pay the invoice, and apply again to finish whatever depends on the server.
   A new server isn't protected by firewall groups until hosthatch_server_firewall_groups has attached them, shortly after it starts.
   The root password is never stored in the state. Set ssh_key_ids, or reset the password in the console.
@@ -15,7 +16,9 @@ description: |-
 
 A server.
 
-~> **Creating this resource places an order**, which is charged to the billing account of the project's owner. Changing `product_id` orders an upgrade. Destroying it cancels the server, which by default deletes it and everything on it at once. The API key needs to be the owner's.
+~> **Creating this resource places an order**, which is charged to the billing account of the project's owner. Changing `product_id` orders an upgrade. Destroying it cancels the server, which by default deletes it and everything on it.
+
+Only the project owner's API key can order and upgrade servers. An admin's can cancel them, and a member's can do the rest.
 
 An order is paid from account credit when that covers the invoice. Otherwise the apply finishes with a warning that links to the invoice, and the server has an `order_id` but no `id` yet. Pay the invoice, and apply again to finish whatever depends on the server.
 
@@ -57,7 +60,7 @@ resource "hosthatch_server_firewall_groups" "web" {
 
 ### Required
 
-- `hostname` (String) The hostname, such as `web-01.example.com` or `web-01`.
+- `hostname` (String) The hostname, such as `web-01.example.com` or `web-01`. Changing it renames the server at HostHatch. The system on the server keeps its old hostname until it is reinstalled, or changed there too.
 - `image` (String) The image to install, such as `debian13`. Changing it erases the server's disk, and needs `allow_reinstall`.
 - `location` (String) The location's code, such as `AMS`. Changing it **cancels the server and orders a new one**.
 - `product_id` (Number) The product's ID, from the `hosthatch_product` data source. Changing it orders an upgrade, which takes effect when you next reboot the server through HostHatch. Servers can't be downgraded.
@@ -66,7 +69,7 @@ resource "hosthatch_server_firewall_groups" "web" {
 
 - `allow_reinstall` (Boolean) Whether changing `image` may reinstall the server, which **erases its disk**. Defaults to `false`, where such a change fails the plan.
 - `billing_cycle` (String) `monthly`, `quarterly`, `semiannually`, `annually`, `biennially` or `triennially`, if the product has it. Defaults to the product's default. It can't be changed later.
-- `cancellation` (String) What destroying this resource does. `immediate`, the default, deletes the server at once. `end_of_term` lets it run until the end of the paid term, unmanaged and **without any firewall groups** that were detached along with it. Apply a change to this before destroying.
+- `cancellation` (String) What destroying this resource does. `immediate`, the default, deletes the server as soon as HostHatch gets to it. That can take longer than the destroy does, and until then the server keeps running, **without its firewall groups** if they were destroyed too. `end_of_term` lets it run until the end of the paid term, just as unprotected. Apply a change to this before destroying.
 - `ipv6` (Boolean) Whether to route an IPv6 /64 to the server. Defaults to `false` for a new server. It can be turned on later, but not off.
 - `project` (String) The slug of the project it belongs to. Defaults to the provider's project. It can't be changed here: move the server in the console, and import it again.
 - `ssh_key_ids` (Set of Number) The IDs of the SSH keys to install the server with. Changing them has no effect on the server until it is next reinstalled.

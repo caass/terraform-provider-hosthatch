@@ -47,6 +47,7 @@ type Server struct {
 	servers  map[string]*hosthatch.Server // By "project/id".
 	orders   []*Order
 	hold     string            // The status new orders stop at, if any.
+	slow     bool              // Cancelled servers aren't deleted.
 	replays  map[string]any    // What requests answered, by Idempotency-Key.
 	cancels  map[string]string // When servers were cancelled, by "project/id".
 	nextID   int64

@@ -69,6 +69,14 @@ func (s *Server) Cancellation(project, id string) string {
 	return s.cancels[project+"/"+id]
 }
 
+// HoldCancellations accepts cancellations without carrying them out, as the API
+// does for a while.
+func (s *Server) HoldCancellations() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.slow = true
+}
+
 // HoldOrders makes new orders stop at a status, such as awaiting_payment.
 // Empty delivers them at once again.
 func (s *Server) HoldOrders(status string) {
@@ -263,7 +271,7 @@ func (s *Server) cancelServer(w http.ResponseWriter, r *http.Request, server *ho
 	}
 	key := r.PathValue("project") + "/" + server.ID
 	s.cancels[key] = in.When
-	if in.When == hosthatch.CancelImmediately {
+	if in.When == hosthatch.CancelImmediately && !s.slow {
 		delete(s.servers, key)
 	}
 	reply(w, http.StatusOK, map[string]string{"status": "cancellation_requested", "when": in.When})

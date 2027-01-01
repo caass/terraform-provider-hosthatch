@@ -28,11 +28,11 @@ resource "hosthatch_server_firewall_groups" "web" {
 ### Required
 
 - `firewall_group_ids` (Set of Number) The IDs of every group to attach, from the server's project.
-- `server_id` (String) The server's ID. Changing it creates a new resource.
 
 ### Optional
 
 - `project` (String) The slug of the project it belongs to. Defaults to the provider's project. Changing it creates a new resource.
+- `server_id` (String) The server's ID. Always set this. It may only be null for a `hosthatch_server` whose order isn't complete, such as one waiting for payment: the groups are then attached by the first apply after the server exists. Changing it creates a new resource.
 
 ## Import
 
